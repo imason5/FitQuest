@@ -20,8 +20,9 @@ sessionConfig(app);
 // ℹ️ This function is getting exported from the config folder. It runs most pieces of middleware
 require("./config")(app);
 
-// Get the route-guard middlware
-// const { isLoggedIn, isLoggedOut } = require("../middleware/route-guard");
+// Refuse changes started by other sites, then find out who is logged in
+app.use(require("./middleware/csrf"));
+app.use(require("./middleware/route-guard").loadUser);
 
 // default value for title local
 const capitalize = require("./utils/capitalize");
@@ -37,10 +38,6 @@ app.use("/", indexRoutes);
 /* 2. auth route */
 const authRoutes = require("./routes/auth.routes");
 app.use("/", authRoutes);
-// Testing for Session Management - can be removed later
-const sessionRoutes = require("./routes/session.routes");
-app.use("/session", sessionRoutes);
-
 const protectedRoutes = require("./routes/protected.routes");
 app.use("/", protectedRoutes);
 

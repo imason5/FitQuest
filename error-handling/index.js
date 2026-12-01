@@ -11,7 +11,8 @@ module.exports = (app) => {
 
     // only render if the error ocurred before sending the response
     if (!res.headersSent) {
-      res.status(500).render("error");
+      const isInvalidData = ["ValidationError", "CastError"].includes(err.name);
+      res.status(err.status || (isInvalidData ? 400 : 500)).render("error");
     }
   });
 };

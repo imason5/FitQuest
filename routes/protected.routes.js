@@ -6,120 +6,123 @@ const User = require("../models/User.model");
 const Workout = require("../models/Workout.model");
 
 /* --- Import middlewares --- */
-const { validateSignupInput } = require("../middleware/inputValidation");
-const { isLoggedIn, isLoggedOut } = require("../middleware/route-guard");
-const uploader = require("../middleware/cloudinary.config.js");
+const {
+  findInputError,
+  describeSaveError,
+} = require("../middleware/inputValidation");
+const { isLoggedIn } = require("../middleware/route-guard");
+const { parseForm, uploadImage } = require("../middleware/cloudinary.config");
+
+/* --- Import helpers --- */
+const asyncHandler = require("../utils/asyncHandler");
+const { findOwnWorkout } = require("../utils/ownership");
+const { startSession } = require("../utils/sessionHelpers");
 
 /* --- Import bcryptjs --- */
 const bcryptjs = require("bcryptjs");
 const roundOfSalt = 13;
-const pwdRegex = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d@$!%*#?&]{8,}$/;
 
-/* --- GET: profile page --- */
-router.get("/profile", isLoggedIn, async (req, res, next) => {
-  // Changed from "/protected/profile"
-  const loggedInUser = req.session.loggedInUser; // return an object
+const renderProfile = async (req, res, status = 200, errorMessage = "") => {
+  // Read again, so a refused update doesn't show the unsaved values
+  const loggedInUser = await User.findById(req.user._id);
   const loggedInUserWorkouts = await Workout.find(
-    { userId: loggedInUser._id, completed: true },
+    { userId: req.user._id, completed: true },
     null,
     { sort: { date: -1 } }
   ); // return an array
-  res.render("protected/profile", {
+  res.status(status).render("protected/profile", {
     loggedInUser,
     loggedInUserWorkouts,
+    errorMessage,
     navSwitch: true,
   });
-});
+};
+
+/* --- GET: profile page --- */
+router.get(
+  "/profile",
+  isLoggedIn,
+  asyncHandler((req, res) => renderProfile(req, res))
+);
 
 /* --- POST: profile page --- */
-router.post("/profile", uploader.single("imageUrl"), async (req, res, next) => {
-  try {
-    const { username, email, password, userId } = req.body;
-    const currentUser = await User.findById(userId);
-    const currentUserWorkouts = await Workout.find(
-      { userId: userId, completed: true },
-      null,
-      { sort: { date: -1 } }
-    );
-    await User.findOne({ $or: [{ username }, { email }] })
-      .then((existingUser) => {
-        const existingUserId = existingUser._id.toString();
+router.post(
+  "/profile",
+  isLoggedIn,
+  parseForm,
+  asyncHandler(async (req, res) => {
+    const user = req.user; // always the logged-in user, never an id from the form
+    const { username, password, email, age, gender, weight, height, bio } =
+      req.body;
+    const fail = (status, message) => renderProfile(req, res, status, message);
 
-        if (existingUser && existingUserId !== userId) {
-          return res.status(400).render("protected/profile", {
-            loggedInUser: currentUser,
-            loggedInUserWorkouts: currentUserWorkouts,
-            errorMessage: "Username or email already taken",
-            navSwitch: true,
-          });
-        } else if (!existingUser || existingUserId === userId) {
-          currentUser.username = req.body.username;
-          currentUser.email = req.body.email;
-          currentUser.age = req.body.age;
-          currentUser.gender = req.body.gender;
-          currentUser.weight = req.body.weight;
-          currentUser.height = req.body.height;
-          currentUser.bio = req.body.bio;
+    // An empty password means it stays the same
+    const inputError =
+      req.uploadError ||
+      findInputError({ username, email, password: password || "unchanged1" });
+    if (inputError) {
+      return fail(400, inputError);
+    }
 
-          // If user is updating profile picture, then profilePic url equals to req.file.path.
-          if (req.file) {
-            currentUser.profilePic = req.file.path;
-          }
-
-          // If user is updating password
-          if (password && pwdRegex.test(password)) {
-            const salt = bcryptjs.genSaltSync(roundOfSalt);
-            currentUser.password = bcryptjs.hashSync(password, salt);
-          } else if (password && !pwdRegex.test(password)) {
-            return res.status(400).render("protected/profile", {
-              loggedInUser: currentUser,
-              loggedInUserWorkouts: currentUserWorkouts,
-              errorMessage: "Password is not strong enough",
-              navSwitch: true,
-            });
-          }
-
-          currentUser
-            .save()
-            .then((loggedInUser) => {
-              req.session.loggedInUser = loggedInUser;
-              req.session.save(function (err) {
-                return res.render("protected/profile", {
-                  loggedInUser,
-                  loggedInUserWorkouts: currentUserWorkouts,
-                  navSwitch: true,
-                });
-              });
-            })
-            .catch((error) => {
-              console.log("Error from saving updated info: ", error);
-            });
-        }
-      })
-      .catch((error) => console.log("Error from updating info: ", error));
-  } catch (error) {
-    res.render("protected/profile", {
-      loggedInUser: currentUser,
-      loggedInUserWorkouts: currentUserWorkouts,
-      errorMessage: "Error updating profile",
-      navSwitch: true,
+    const isTaken = await User.exists({
+      _id: { $ne: user._id },
+      $or: [{ username }, { email }],
     });
-  }
-});
+    if (isTaken) {
+      return fail(400, "Username or email already taken");
+    }
+
+    user.set({ username, email, age, gender, weight, height, bio });
+
+    // If user is updating password
+    if (password) {
+      user.password = await bcryptjs.hash(password, roundOfSalt);
+      user.sessionVersion += 1;
+    }
+
+    try {
+      await user.validate();
+      // If user is updating profile picture
+      if (req.file) {
+        try {
+          user.profilePic = await uploadImage(req.file.buffer);
+        } catch (error) {
+          console.error("Error uploading profile picture:", error);
+          return fail(502, "Your picture could not be uploaded.");
+        }
+      }
+      await user.save();
+    } catch (error) {
+      const message = describeSaveError(error);
+      if (!message) throw error;
+      return fail(400, message);
+    }
+
+    // Keep this session going; the others ended with the old password
+    if (password) {
+      await startSession(req, user);
+    }
+    res.redirect("/profile");
+  })
+);
 
 /* --- POST: delete one workout on profile page --- */
-router.post("/profile/workoutsDelete/:workoutId", async (req, res) => {
-  try {
-    await Workout.findByIdAndDelete(req.params.workoutId);
+router.post(
+  "/profile/workoutsDelete/:workoutId",
+  isLoggedIn,
+  asyncHandler(async (req, res, next) => {
+    const workout = await findOwnWorkout(req.params.workoutId, req.user);
+    if (!workout) {
+      return next(); // 404
+    }
+    await workout.deleteOne();
     res.redirect("/profile");
-  } catch (error) {
-    console.log(error);
-  }
-});
+  })
+);
 
 // /* --- GET: workout page --- */
 router.get("/workout", isLoggedIn, (req, res, next) => {
-  res.render("protected/workout", { isLoggedIn, navSwitch: true });
+  res.render("protected/workout", { navSwitch: true });
 });
 
 module.exports = router;

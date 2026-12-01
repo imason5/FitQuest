@@ -3,17 +3,25 @@ const router = express.Router();
 
 /* --- Import models --- */
 const User = require("../models/User.model");
-const Workout = require("../models/Workout.model");
 
 /* --- Import middlewares --- */
-const { validateSignupInput } = require("../middleware/inputValidation");
-const { isLoggedIn, isLoggedOut } = require("../middleware/route-guard");
-const uploader = require("../middleware/cloudinary.config.js");
+const {
+  findInputError,
+  describeSaveError,
+} = require("../middleware/inputValidation");
+const { loginLimiter, signupLimiter } = require("../middleware/rate-limit");
+const { parseForm, uploadImage } = require("../middleware/cloudinary.config");
+
+/* --- Import helpers --- */
+const asyncHandler = require("../utils/asyncHandler");
+const { startSession } = require("../utils/sessionHelpers");
 
 /* --- Import bcryptjs --- */
 const bcryptjs = require("bcryptjs");
 const roundOfSalt = 13;
-const pwdRegex = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d@$!%*#?&]{8,}$/;
+
+// Compared against when the username is unknown, so that takes just as long
+const dummyHash = bcryptjs.hash("not a real password", roundOfSalt);
 
 /* --- GET: signup page --- */
 router.get("/signup", (req, res, next) => {
@@ -23,79 +31,59 @@ router.get("/signup", (req, res, next) => {
 /* --- POST: signup page --- */
 router.post(
   "/signup",
-  /*validateSignupInput,*/
-  uploader.single("imageUrl"),
-  async (req, res, next) => {
-    try {
-      //console.log(req.body);
-      //console.log(req.file);
+  signupLimiter,
+  parseForm,
+  asyncHandler(async (req, res) => {
+    const { username, password, email, age, gender, weight, height, bio } =
+      req.body;
+    const fail = (status, errorMessage) =>
+      res
+        .status(status)
+        .render("auth/signup", { errorMessage, navSwitch: false });
 
-      const isExistingUsername = await User.findOne({
-        username: req.body.username,
-      });
-      const isExistingEmail = await User.findOne({
-        email: req.body.email,
-      });
-
-      if (!isExistingUsername) {
-        if (!isExistingEmail) {
-          if (pwdRegex.test(req.body.password)) {
-            const salt = bcryptjs.genSaltSync(roundOfSalt);
-            const passwordHash = bcryptjs.hashSync(req.body.password, salt);
-            // Create a new user via User model
-            const newUser = await User.create({
-              username: req.body.username,
-              password: passwordHash,
-              email: req.body.email,
-              age: req.body.age,
-              gender: req.body.gender,
-              weight: req.body.weight,
-              height: req.body.height,
-              bio: req.body.bio,
-            });
-            // If user uploads profile picture, then update the profilePic url to req.file.path.
-            if (req.file) {
-              await User.findByIdAndUpdate(
-                newUser._id,
-                {
-                  profilePic: req.file.path,
-                },
-                { new: true }
-              );
-            }
-            // After Signing up, then redirect to login page
-            res.render("auth/login", { navSwitch: false });
-          } else {
-            // When psw is not strong enough
-            res.render("auth/signup", {
-              username: req.body.username,
-              errorMessage:
-                "Password must be at least 8 characters long, and contain at least one letter and one number.",
-              navSwitch: false,
-            });
-          }
-        } else {
-          // When email is already taken
-          res.render("auth/signup", {
-            username: req.body.username,
-            email: req.body.email,
-            errorMessage: "This email is in use",
-            navSwitch: false,
-          });
-        }
-      } else {
-        // When username is already existed
-        res.render("auth/signup", {
-          username: req.body.username,
-          email: req.body.email,
-          errorMessage: "This username is in use",
-          navSwitch: false,
-        });
-      }
-    } catch (error) {
-      console.log("Error from signup post: ", error);
+    const inputError = req.uploadError || findInputError(req.body);
+    if (inputError) {
+      return fail(400, inputError);
     }
-  }
+    if (await User.exists({ username })) {
+      return fail(400, "This username is in use");
+    }
+    if (await User.exists({ email })) {
+      return fail(400, "This email is in use");
+    }
+
+    const newUser = new User({
+      username,
+      password: await bcryptjs.hash(password, roundOfSalt),
+      email,
+      age,
+      gender,
+      weight,
+      height,
+      bio,
+    });
+
+    try {
+      await newUser.validate();
+      // If user uploads profile picture, then update the profilePic url
+      if (req.file) {
+        try {
+          newUser.profilePic = await uploadImage(req.file.buffer);
+        } catch (error) {
+          console.error("Error uploading profile picture:", error);
+          return fail(502, "Your picture could not be uploaded.");
+        }
+      }
+      await newUser.save();
+    } catch (error) {
+      const message = describeSaveError(error);
+      if (!message) throw error;
+      return fail(400, message);
+    }
+
+    // After Signing up, then redirect to login page
+    res.redirect("/login");
+  })
 );
 
 /* --- GET: login page --- */
@@ -104,48 +92,37 @@ router.get("/login", (req, res, next) => {
 });
 
 /* --- POST: login page --- */
-router.post("/login", async (req, res, next) => {
-  const { username, password } = req.body;
+router.post(
+  "/login",
+  loginLimiter,
+  asyncHandler(async (req, res) => {
+    const { username, password } = req.body;
+    // Only strings: objects could be read as database operators
+    const isText = typeof username === "string" && typeof password === "string";
 
-  try {
-    const isExistingUser = await User.findOne({ username });
-    const loggedInUserWorkouts = await Workout.find(
-      { userId: isExistingUser._id },
-      null,
-      { sort: { date: -1 } }
+    const user = isText ? await User.findOne({ username }) : null;
+    const isCorrect = await bcryptjs.compare(
+      isText ? password : "",
+      user ? user.password : await dummyHash
     );
 
-    if (isExistingUser) {
-      if (bcryptjs.compareSync(password, isExistingUser.password)) {
-        req.session.loggedInUser = isExistingUser;
-        res.render("protected/profile", {
-          loggedInUser: isExistingUser,
-          loggedInUserWorkouts,
-          navSwitch: true,
-        });
-      } else {
-        res.render("auth/login", {
-          username,
-          errorMessage: "Password is not correct.",
-          navSwitch: false,
-        });
-      }
-    } else {
-      res.render("auth/login", {
-        username,
-        errorMessage: "Username is not existed",
+    if (!user || !isCorrect) {
+      return res.status(401).render("auth/login", {
+        username: isText ? username : "",
+        errorMessage: "Username or password is not correct.",
         navSwitch: false,
       });
     }
-  } catch (error) {
-    console.log("Error from login post: ", error);
-  }
-});
+
+    await startSession(req, user);
+    res.redirect("/profile");
+  })
+);
 
 /* --- GET: logout request --- */
 router.get("/logout", (req, res, next) => {
   req.session.destroy((err) => {
-    if (err) next(err);
+    if (err) return next(err);
     res.redirect("/");
   });
 });

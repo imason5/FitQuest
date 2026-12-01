@@ -71,12 +71,13 @@ To summarize:
 
 - auth.routes.js: authentication (sign up, log in, log out).
 - profile.routes.js: routes for user profile page
-- session.routes.js: routes for session management (check if user is logged in, redirect to login page if not).
 - workout.routes.js: routes for workout data (create, edit, delete, view).
 
 #### middleware/
 
-- route-guard.js: Checks if a user is logged in before allowing access to protected routes.
+- route-guard.js: Finds the logged-in user and protects routes that need one.
+- csrf.js: Refuses changes started by other sites.
+- rate-limit.js: Limits repeated login and signup attempts.
 - inputValidation.js: Validates user input for the sign up and edit profile forms.
 - cloudinary.config.js: Configures the Cloudinary API for uploading profile pictures.
 

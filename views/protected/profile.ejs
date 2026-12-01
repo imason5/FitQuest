@@ -4,7 +4,7 @@
       <div class="personalInfo-image-box">
         <img
           class="personalInfo-image"
-          src="<%- loggedInUser.profilePic %>"
+          src="<%= loggedInUser.profilePic %>"
           alt="profile-pic"
         />
       </div>
@@ -18,23 +18,23 @@
     </div>
     <div class="personalInfo-text-box">
       <div class="personalInfo-username">
-        Hello, <span><%- loggedInUser.username %>!</span>
+        Hello, <span><%= loggedInUser.username %>!</span>
       </div>
       <div class="personalInfo-bio">
-        <span>About:</span> <%- loggedInUser.bio %>
+        <span>About:</span> <%= loggedInUser.bio %>
       </div>
       <div class="personalInfo-stats">
-        <span><%- loggedInUser.age %> |</span>
-        <span><%- loggedInUser.height %>cm |</span>
-        <span><%- loggedInUser.weight %>kg |</span>
+        <span><%= loggedInUser.age %> |</span>
+        <span><%= loggedInUser.height %>cm |</span>
+        <span><%= loggedInUser.weight %>kg |</span>
         <span
-          ><%- loggedInUser.gender.charAt(0).toUpperCase() +
-          loggedInUser.gender.slice(1) %></span
+          ><%= loggedInUser.gender ? loggedInUser.gender.charAt(0).toUpperCase() +
+          loggedInUser.gender.slice(1) : "" %></span
         >
       </div>
 
       <p class="warning-texts">
-        <%- typeof errorMessage !== 'undefined' ? errorMessage : "" %>
+        <%= typeof errorMessage !== 'undefined' ? errorMessage : "" %>
       </p>
     </div>
   </div>
@@ -46,9 +46,9 @@
       <tbody class="workout-list">
         <% loggedInUserWorkouts.forEach(currentWorkout => { %> <% if
         (currentWorkout.completed) { %>
-        <tr class="workout-card" data-workout-id="<%- currentWorkout._id %>">
+        <tr class="workout-card" data-workout-id="<%= currentWorkout._id %>">
           <th scope="row">
-            <%- currentWorkout.date.toLocaleDateString('en-US', { weekday:
+            <%= currentWorkout.date.toLocaleDateString('en-US', { weekday:
             'long', year: 'numeric', month: 'long', day: 'numeric', ordinal:
             'auto', hour: 'numeric', minute: 'numeric' }) %>
           </th>
@@ -56,8 +56,8 @@
           <td>
             <form
               method="POST"
-              action="/profile/workoutsDelete/<%- currentWorkout._id %>"
-              id="delete-workout-form-<%- currentWorkout._id %>"
+              action="/profile/workoutsDelete/<%= currentWorkout._id %>"
+              id="delete-workout-form-<%= currentWorkout._id %>"
             >
               <button type="submit" class="delete-workout-button">Ｘ</button>
             </form>
@@ -78,7 +78,6 @@
     enctype="multipart/form-data"
   >
     <h3>Edit Profile</h3>
-    <input type="hidden" name="userId" value="<%- loggedInUser._id %>" />
     <label for="username" class="edit-input">
       <p>Username:</p>
       <input
@@ -86,7 +85,7 @@
         name="username"
         pattern="[A-Za-z0-9_]{3,20}"
         title="Username must be 3-20 characters long and contain only letters, numbers, and underscores."
-        value="<%- loggedInUser.username %>"
+        value="<%= loggedInUser.username %>"
         required
         class="form-control"
       />
@@ -110,7 +109,7 @@
         pattern="[\w-]+(\.[\w-]+)*@([\w-]+\.)+[a-zA-Z]{2,7}"
         title="Please enter a valid email address."
         required
-        value="<%- loggedInUser.email %>"
+        value="<%= loggedInUser.email %>"
         class="form-control"
       />
     </label>
@@ -120,7 +119,7 @@
         type="number"
         name="age"
         min="0"
-        value="<%- loggedInUser.age %>"
+        value="<%= loggedInUser.age %>"
         class="form-control"
       />
     </label>
@@ -159,7 +158,7 @@
         type="number"
         name="weight"
         min="0"
-        value="<%- loggedInUser.weight %>"
+        value="<%= loggedInUser.weight %>"
         class="form-control"
       />
     </label>
@@ -169,7 +168,7 @@
         type="number"
         name="height"
         min="0"
-        value="<%- loggedInUser.height %>"
+        value="<%= loggedInUser.height %>"
         class="form-control"
       />
     </label>
@@ -182,9 +181,7 @@
         rows="2"
         maxlength="200"
         class="form-control"
-      >
-    <%- loggedInUser.bio %>
-  </textarea
+      ><%= loggedInUser.bio %></textarea
       >
     </label>
     <label for="imageUrl">
@@ -192,7 +189,7 @@
       <input
         type="file"
         name="imageUrl"
-        accept="image/png, image/jpg"
+        accept="image/png, image/jpeg"
         class="form-control"
       />
     </label>

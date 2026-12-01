@@ -20,6 +20,18 @@ document.addEventListener("DOMContentLoaded", async () => {
   // DOM manipulation functions
   // ********************
 
+  // Makes text safe to put inside HTML, including inside quoted attributes
+  function escapeHtml(value) {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return String(value).replace(/[&<>"']/g, (char) => entities[char]);
+  }
+
   // Displays search results of the exercises. Creates a div for each exercise and appends it to the searchResults div in workout.ejs.
   function displaySearchResults(exercises) {
     const searchResults = document.getElementById("searchResults");
@@ -35,9 +47,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       // Add data attributes to the div to store the exercise id, type and difficulty for later use
       div.innerHTML = `
-        <span >${exercise.name}</span>
-        <button class="add-exercise" data-id="${exercise._id}" data-type="${exercise.type}" data-difficulty="${exercise.difficulty}">+</button>
-        <button class="more-info" data-equipment="${exercise.equipment}" data-instructions="${exercise.instructions}">&#8505;</button>
+        <span>${escapeHtml(exercise.name)}</span>
+        <button class="add-exercise" data-id="${escapeHtml(exercise._id)}" data-type="${escapeHtml(exercise.type)}" data-difficulty="${escapeHtml(exercise.difficulty)}">+</button>
+        <button class="more-info" data-equipment="${escapeHtml(exercise.equipment)}" data-instructions="${escapeHtml(exercise.instructions)}">&#8505;</button>
       `;
       searchResults.appendChild(div);
     }
@@ -75,11 +87,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Add the equipment and instructions to the modal content
     modalContent.innerHTML = `
     <h3>Instructions</h3>
-    <p>${instructions}</p>
-    <p><b>Equipment Needed: </b>${
+    <p>${escapeHtml(instructions)}</p>
+    <p><b>Equipment Needed: </b>${escapeHtml(
       equipment.replace("_", " ").charAt(0).toUpperCase() +
-      equipment.replace("_", " ").slice(1)
-    }</p>
+        equipment.replace("_", " ").slice(1)
+    )}</p>
 
     <button class="close-modal">Close</button>
     `;
@@ -201,7 +213,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             exerciseListHTML += `
             <p class="exercise-summary-title">Exercise ${
               index + 1
-            }: ${exerciseName}</p>
+            }: ${escapeHtml(exerciseName)}</p>
             <table>
               <tr class="exercise-summary-row">
                 <th>Set</th>
@@ -233,7 +245,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           <p class="exercise-summary-bold">Total Points: ${totalWorkoutPoints}</p>
           ${exerciseListHTML}
           <p class="exercise-summary-bold">Notes:</p>
-          ${notes}
+          ${escapeHtml(notes)}
           <button class="close-modal">Close</button>
         `;
 
@@ -255,6 +267,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function fetchExercises(url) {
     const response = await fetch(url);
     const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message);
+    }
     return data;
   }
 
@@ -411,10 +426,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function onSearchFormSubmit(e) {
     e.preventDefault();
     const search = document.getElementById("search").value;
-    const exercises = await fetchExercises(
-      `/workout/search?search=${encodeURIComponent(search)}`
-    );
-    displaySearchResults(exercises);
+    try {
+      const exercises = await fetchExercises(
+        `/workout/search?search=${encodeURIComponent(search)}`
+      );
+      displaySearchResults(exercises);
+    } catch (error) {
+      document.getElementById("searchResults").textContent = error.message;
+    }
   }
 
   function onAddExerciseButtonClick(e) {

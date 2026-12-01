@@ -2,7 +2,15 @@ const session = require("express-session");
 const MongoStore = require("connect-mongo");
 
 module.exports = (app) => {
-  app.set("trust proxy", 1);
+  const isProduction = process.env.NODE_ENV === "production";
+
+  if (isProduction && !process.env.SESS_SECRET) {
+    throw new Error("SESS_SECRET must be set in production");
+  }
+
+  // Only trust X-Forwarded-* headers when deployed behind a proxy. Otherwise
+  // clients could fake their IP address and dodge the rate limits.
+  app.set("trust proxy", isProduction ? 1 : false);
 
   // Configure and use the session middleware
   app.use(
@@ -11,8 +19,8 @@ module.exports = (app) => {
       resave: true,
       saveUninitialized: false,
       cookie: {
-        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        secure: isProduction,
         httpOnly: true,
         // Set the cookie expiration time (in milliseconds)
         maxAge: 60 * 60 * 1000, // 60 mins * 60 secs * 1000 ms === 1 hour

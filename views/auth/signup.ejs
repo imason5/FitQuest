@@ -86,7 +86,7 @@
       <input
         type="file"
         name="imageUrl"
-        accept="image/png, image/jpg"
+        accept="image/png, image/jpeg"
         class="form-control"
       />
     </label>
@@ -94,6 +94,6 @@
     <button type="submit" class="btn-primary">Signup</button>
   </form>
   <p class="warning-texts">
-    <%- typeof errorMessage !== 'undefined' ? errorMessage : "" %>
+    <%= typeof errorMessage !== 'undefined' ? errorMessage : "" %>
   </p>
 </section>

@@ -17,6 +17,11 @@ const userSchema = new Schema({
     type: String,
     required: true,
   },
+  // Goes up when the password changes, which ends the user's other sessions
+  sessionVersion: {
+    type: Number,
+    default: 0,
+  },
   age: {
     type: Number,
     required: false,
