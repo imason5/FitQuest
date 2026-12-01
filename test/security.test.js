@@ -201,39 +201,27 @@ test("workouts and logs can only be read by their owner", async () => {
   }
 });
 
-test("workouts can only be changed by their owner", async () => {
-  const workout = await workoutFor(alice);
-  const finish = (cookie) =>
-    request(
-      `/workout/finish-workout/${workout.id}`,
-      json("PUT", { exercises: [], notes: "changed" }, cookie)
-    );
-  const addLog = (cookie) =>
-    request(
-      "/workout/exercise-log",
-      json("POST", { workoutId: workout.id, sets: [] }, cookie)
-    );
-  assert.equal((await finish()).status, 401);
-  assert.equal((await finish(bob.cookie)).status, 404);
-  assert.equal((await addLog(bob.cookie)).status, 404);
-  assert.equal((await Workout.findById(workout.id)).notes, "private");
-  assert.equal(await ExerciseLog.countDocuments({ workoutId: workout.id }), 0);
-  assert.equal((await addLog(alice.cookie)).status, 200);
-  assert.equal((await finish(alice.cookie)).status, 200);
-  assert.equal((await Workout.findById(workout.id)).notes, "changed");
+test("saving a workout needs a login", async () => {
+  const before = await Workout.countDocuments();
+  const res = await request("/workout/save-workout", json("POST", {}));
+  assert.equal(res.status, 401);
+  assert.equal(await Workout.countDocuments(), before);
 });
 
 test("malformed ids and bodies get a 4xx, not a crash", async () => {
   const headers = { cookie: alice.cookie };
-  const workout = await workoutFor(alice);
   assert.equal(
     (await request("/workout/get-workout/nope", { headers })).status,
     404
   );
   for (const exercises of [undefined, "x", [null], [{ sets: [null] }]]) {
     const res = await request(
-      `/workout/finish-workout/${workout.id}`,
-      json("PUT", { exercises }, alice.cookie)
+      "/workout/save-workout",
+      json(
+        "POST",
+        { clientId: "client-id", name: "w", exercises },
+        alice.cookie
+      )
     );
     assert.equal(res.status, 400);
   }

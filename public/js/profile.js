@@ -120,7 +120,9 @@ function updateWorkoutModal(workout, exerciseLogs) {
     const exerciseLogItem = document.createElement("li");
 
     const exerciseName = document.createElement("h5");
-    exerciseName.textContent = log.exerciseId.name;
+    exerciseName.textContent = log.exerciseId
+      ? log.exerciseId.name
+      : "Unknown exercise";
     exerciseLogItem.appendChild(exerciseName);
 
     const setsList = document.createElement("ul");

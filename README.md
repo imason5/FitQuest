@@ -111,7 +111,6 @@ To summarize:
   1. Editing user details such as profile picture, weight, and height.
   2. Displaying a summary of the user's workout history.
 
-- exerciseCard.js: Provides helper logic for handling interactivity on the exercise cards on the workout page.
 
 <hr>
 

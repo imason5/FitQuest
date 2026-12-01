@@ -16,6 +16,7 @@ const { parseForm, uploadImage } = require("../middleware/cloudinary.config");
 /* --- Import helpers --- */
 const asyncHandler = require("../utils/asyncHandler");
 const { findOwnWorkout } = require("../utils/ownership");
+const { deleteWorkout } = require("../utils/saveWorkout");
 const { startSession } = require("../utils/sessionHelpers");
 
 /* --- Import bcryptjs --- */
@@ -115,14 +116,17 @@ router.post(
     if (!workout) {
       return next(); // 404
     }
-    await workout.deleteOne();
+    await deleteWorkout(workout);
     res.redirect("/profile");
   })
 );
 
 // /* --- GET: workout page --- */
 router.get("/workout", isLoggedIn, (req, res, next) => {
-  res.render("protected/workout", { navSwitch: true });
+  res.render("protected/workout", {
+    userId: req.user.id,
+    navSwitch: true,
+  });
 });
 
 module.exports = router;

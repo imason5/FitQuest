@@ -6,6 +6,10 @@ const workoutSchema = new Schema({
     ref: "User",
     required: true,
   },
+  // Chosen by the browser, so that saving twice doesn't create a copy
+  clientId: {
+    type: String,
+  },
   completed: { type: Boolean, default: false },
   name: {
     type: String,
@@ -42,6 +46,11 @@ const workoutSchema = new Schema({
     },
   ],
 });
+
+workoutSchema.index(
+  { userId: 1, clientId: 1 },
+  { unique: true, partialFilterExpression: { clientId: { $type: "string" } } }
+);
 
 const Workout = model("Workout", workoutSchema);
 

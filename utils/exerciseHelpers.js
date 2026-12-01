@@ -14,6 +14,11 @@ async function storeExercise(apiData, searchTerm) {
   // If exercise already exists, return its ID.
   if (existingExercise) {
     exerciseId = existingExercise._id;
+    // Fill in equipment missed before API Ninjas renamed the field
+    if (!existingExercise.equipment && transformedData.equipment) {
+      existingExercise.equipment = transformedData.equipment;
+      await existingExercise.save();
+    }
   } else {
     const newExercise = await Exercise.create(transformedData);
     exerciseId = newExercise._id;
@@ -22,13 +27,22 @@ async function storeExercise(apiData, searchTerm) {
   return exerciseId;
 }
 
+// API Ninjas used to send one "equipment", and now sends a list of "equipments"
+function formatEquipment({ equipment, equipments }) {
+  const items = Array.isArray(equipments) ? equipments : [equipment];
+  return items
+    .filter((item) => typeof item === "string" && item)
+    .join(", ")
+    .replace(/_/g, " ");
+}
+
 //Converts the API data into a format that the database can understand
 function transformExerciseData(apiData) {
   return {
     name: apiData.name,
     type: apiData.type,
     muscle: apiData.muscle,
-    equipment: apiData.equipment,
+    equipment: formatEquipment(apiData),
     difficulty: apiData.difficulty,
     instructions: apiData.instructions,
   };
@@ -36,4 +50,5 @@ function transformExerciseData(apiData) {
 
 module.exports = {
   storeExercise,
+  formatEquipment,
 };

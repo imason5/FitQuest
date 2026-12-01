@@ -3,17 +3,13 @@ const router = express.Router();
 
 const { isLoggedInApi } = require("../middleware/route-guard");
 const asyncHandler = require("../utils/asyncHandler");
-const { storeExercise } = require("../utils/exerciseHelpers");
+const { storeExercise, formatEquipment } = require("../utils/exerciseHelpers");
 const { isId, findOwnWorkout } = require("../utils/ownership");
-const {
-  calculateTotalWeight,
-  calculateTotalPoints,
-} = require("../utils/workoutHelpers");
+const { saveWorkout, summarizeWorkout } = require("../utils/saveWorkout");
+const { areValidExercises } = require("../utils/workoutHelpers");
 
 const Exercise = require("../models/Exercise.model");
 const ExerciseLog = require("../models/ExerciseLog.model");
-const Workout = require("../models/Workout.model");
-const User = require("../models/User.model");
 
 // Every route in this file needs a logged-in user
 router.use(isLoggedInApi);
@@ -21,10 +17,6 @@ router.use(isLoggedInApi);
 const notFound = (res) => res.status(404).json({ message: "Not found." });
 
 const isObject = (value) => typeof value === "object" && value !== null;
-const areSets = (sets) => Array.isArray(sets) && sets.every(isObject);
-const areExercises = (exercises) =>
-  Array.isArray(exercises) &&
-  exercises.every((exercise) => isObject(exercise) && areSets(exercise.sets));
 
 // Asks API Ninjas for exercises. Throws if it doesn't answer with a list.
 async function fetchExercises(search) {
@@ -70,7 +62,8 @@ router.get(
     for (const exerciseData of found.filter(isObject)) {
       try {
         const _id = await storeExercise(exerciseData, search);
-        exercises.push({ ...exerciseData, _id });
+        const equipment = formatEquipment(exerciseData);
+        exercises.push({ ...exerciseData, equipment, _id });
       } catch (error) {
         // Leave out exercises that don't fit our model, but show the rest
         if (error.name !== "ValidationError" && error.name !== "CastError") {
@@ -84,48 +77,36 @@ router.get(
   })
 );
 
-// Route to save an exercise log
+// Route to save a finished workout
 router.post(
-  "/exercise-log",
+  "/save-workout",
   asyncHandler(async (req, res) => {
-    const { workoutId, exerciseId, sets } = req.body;
+    const { clientId, name, notes = "", exercises } = req.body;
 
-    const workout = await findOwnWorkout(workoutId, req.user);
+    const isValid =
+      typeof clientId === "string" &&
+      /^[\w-]{8,64}$/.test(clientId) &&
+      typeof name === "string" &&
+      typeof notes === "string" &&
+      notes.length <= 2000 &&
+      areValidExercises(exercises);
+    let workout = null;
+    if (isValid) {
+      try {
+        const input = { clientId, name, notes, exercises };
+        workout = await saveWorkout(req.user, input);
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        return res.status(409).json({ message: error.message });
+      }
+    }
     if (!workout) {
-      return notFound(res);
+      return res
+        .status(400)
+        .json({ message: "Please check your sets and try again." });
     }
 
-    const exerciseLog = await ExerciseLog.create({
-      workoutId: workout._id,
-      exerciseId,
-      sets,
-    });
-    await Workout.updateOne(
-      { _id: workout._id },
-      { $push: { exerciseLogs: exerciseLog._id } }
-    );
-
-    res.sendStatus(200);
-  })
-);
-
-// Route to create a new workout
-router.post(
-  "/create-workout",
-  asyncHandler(async (req, res) => {
-    const userId = req.user._id;
-    const { workoutName } = req.body;
-
-    const workout = await Workout.create({
-      name: workoutName,
-      userId: userId,
-    });
-
-    await User.findByIdAndUpdate(userId, {
-      $push: { workouts: workout._id },
-    });
-
-    res.status(200).json(workout);
+    res.status(200).json(await summarizeWorkout(workout));
   })
 );
 
@@ -189,45 +170,6 @@ router.get(
     }).populate("exerciseId");
 
     res.json(exerciseLogs);
-  })
-);
-
-// Route to finish a workout
-router.put(
-  "/finish-workout/:workoutId",
-  asyncHandler(async (req, res) => {
-    const { exercises, notes } = req.body;
-
-    const workout = await findOwnWorkout(req.params.workoutId, req.user);
-    if (!workout) {
-      return notFound(res);
-    }
-    if (!areExercises(exercises)) {
-      return res.status(400).json({ message: "Invalid exercises." });
-    }
-
-    // Store the exercise logs in the database
-    const exerciseLogIds = [];
-    for (const exercise of exercises) {
-      const exerciseLog = await ExerciseLog.create({
-        workoutId: workout._id,
-        exerciseId: exercise.exerciseId,
-        sets: exercise.sets,
-      });
-      exerciseLogIds.push(exerciseLog._id);
-    }
-
-    // Update the workout with the exerciseLogIds, total weight, and set completed to true
-    workout.exerciseLogs = exerciseLogIds;
-    workout.totalWeight = calculateTotalWeight(exercises);
-    workout.totalPoints = calculateTotalPoints(exercises);
-    workout.completed = true;
-    workout.notes = notes;
-
-    const updatedWorkout = await workout.save();
-
-    // Send the updated workout as a response
-    res.status(200).send(updatedWorkout);
   })
 );
 
