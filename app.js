@@ -38,6 +38,13 @@ app.use("/", indexRoutes);
 /* 2. auth route */
 const authRoutes = require("./routes/auth.routes");
 app.use("/", authRoutes);
+// TEMPORARY: log in as a test user, see routes/dev-login.routes.js
+const devLogin = require("./routes/dev-login.routes");
+app.locals.showDevLogin = devLogin.isDevLoginEnabled();
+if (app.locals.showDevLogin) {
+  app.use("/", devLogin.router);
+}
+
 const protectedRoutes = require("./routes/protected.routes");
 app.use("/", protectedRoutes);
 

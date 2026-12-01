@@ -22,5 +22,11 @@
   <p class="warning-texts">
     <%= typeof errorMessage !== 'undefined' ? errorMessage : "" %>
   </p>
+  <% if (showDevLogin) { %>
+  <!-- TEMPORARY: see routes/dev-login.routes.js -->
+  <form class="mb-4" action="/dev-login" method="post">
+    <button type="submit" class="btn-primary">Log in as test user</button>
+  </form>
+  <% } %>
   <a class="login-hint" href="/signup">Create a new account</a>
 </section>

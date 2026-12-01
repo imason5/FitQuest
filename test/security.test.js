@@ -4,6 +4,7 @@ process.env.MONGODB_URI = TEST_URI;
 process.env.API_KEY = "test-key";
 process.env.SESS_SECRET = "test-secret";
 process.env.NODE_ENV = "test";
+process.env.DEV_LOGIN = "false";
 
 const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -434,6 +435,27 @@ test("production refuses to start without a session secret", () => {
     }
   );
   assert.match(run.stderr, /SESS_SECRET/);
+});
+
+// TEMPORARY: goes with routes/dev-login.routes.js
+test("test-user login is off by default and in production", async () => {
+  assert.equal((await request("/dev-login", { method: "POST" })).status, 404);
+  for (const page of ["/", "/login"]) {
+    const html = await (await request(page)).text();
+    assert.ok(!html.includes("/dev-login"), page);
+  }
+
+  const { isDevLoginEnabled } = require("../routes/dev-login.routes");
+  const env = { ...process.env };
+  try {
+    process.env.DEV_LOGIN = "true";
+    assert.equal(isDevLoginEnabled(), true);
+    process.env.NODE_ENV = "production";
+    assert.equal(isDevLoginEnabled(), false);
+  } finally {
+    process.env.NODE_ENV = env.NODE_ENV;
+    process.env.DEV_LOGIN = env.DEV_LOGIN;
+  }
 });
 
 // Keep last: uses up the failed-login allowance
